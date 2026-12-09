@@ -2,3 +2,74 @@
 
 header{background:#0d1011;gap:30px}header .logo,.gate .logo{mix-blend-mode:screen;filter:contrast(1.38);object-fit:contain}header .logo{height:44px;width:184px}.search{border-radius:30px;padding-inline:20px}button,input,select{border-radius:10px}.primary{border-radius:24px;padding-inline:20px}.stat{border-radius:16px;background:linear-gradient(145deg,#1a1e20,#131617)}.filters{margin-bottom:26px}.loan-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,294px),352px));gap:26px;align-items:start}.student-card{--rgb:65,218,237;min-width:0;border-radius:23px;padding:22px;gap:16px;border:1px solid rgba(var(--rgb),.49);background:radial-gradient(ellipse at 0 0,rgba(var(--rgb),.095),transparent 57%),#131719;box-shadow:0 0 7px rgba(var(--rgb),.16),0 0 26px -4px rgba(var(--rgb),.22),0 12px 30px #0005}.student-card.done{--rgb:75,219,146}.student-card.issue{--rgb:255,91,106}.card-cap,.student-id,.progress-label,.kit li{display:flex;align-items:center;gap:12px}.card-cap,.progress-label,.kit li{justify-content:space-between}.card-cap>small,.progress-label b{font-family:Consolas,monospace}.status-chip{border-radius:20px;padding:3px 10px;color:rgb(var(--rgb));border:1px solid rgba(var(--rgb),.35);background:rgba(var(--rgb),.06);font-size:12px}.avatar{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:15px;background:rgba(var(--rgb),.085);color:rgb(var(--rgb));font:600 18px/1 Consolas,monospace}.student-id h3{letter-spacing:-.035em;line-height:1.2;margin-bottom:3px}.student-id small,.kit small{display:block;font-size:12px}.student-id,.kit li{overflow-wrap:anywhere}.kit{list-style:none;max-height:205px;overflow:auto;margin:0;padding:4px 12px;border-radius:13px;background:#090c0e8a}.kit li{padding:9px 0;font-size:13px}.kit li+li{border-top:1px solid #ffffff10}.kit strong{font-weight:550}.kit li>span{white-space:nowrap;font-size:12px}.progress-label{font-size:12px;color:var(--muted)}.student-card progress{width:100%;height:4px;appearance:none;border:none;margin-top:-9px}.student-card progress::-webkit-progress-bar{background:#343b3d;border-radius:9px}.student-card progress::-webkit-progress-value{background:rgb(var(--rgb));border-radius:9px}.student-card button{border-radius:12px;text-align:left}.student-card .meta{font-size:12px}.gate,dialog{border-radius:20px}
 button.retire{color:#ff9aa7;background:transparent;border-color:#5c343b}button.retire:hover{background:#342126}
+
+/* Layout compartilhado pelo balcão e pela demonstração. */
+aside { overflow-y: auto; }
+main, article, .fields > *, dialog form > * { min-width: 0; }
+article, .stat, .gate, dialog { overflow-wrap: anywhere; }
+header small { min-width: 0; overflow-wrap: anywhere; }
+header button { flex: none; }
+.fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+dialog { max-height: 90dvh; overflow-y: auto; }
+.scroll { max-width: 100%; }
+.scroll table { min-width: 40rem; }
+.logo { max-width: 100%; }
+#toast { max-width: calc(100% - 40px); overflow-wrap: anywhere; }
+
+@media (max-width: 950px) {
+  header { gap: 14px; padding-inline: 16px; }
+  header .logo { width: 145px; }
+  .loan-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 16px; }
+}
+
+@media (max-width: 760px) {
+  header {
+    height: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand reader" "account reader" "search search";
+    gap: 6px 12px;
+    padding: 8px 14px;
+  }
+  header .logo { grid-area: brand; width: 145px; height: 36px; }
+  header button { grid-area: reader; }
+  header .search { grid-area: search; max-width: none; width: 100%; }
+  header small { grid-area: account; }
+
+  header small { margin: -6px 0 0; font-size: 11px; }
+  aside {
+    position: static;
+    width: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  aside button { flex: 1 0 auto; text-align: center; }
+  aside button.on { border: 1px solid var(--pink); }
+  aside .exit { margin: 0; }
+  main { margin: 0; padding: 22px clamp(14px, 3vw, 24px); }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 22px; }
+  button, input:not([type=checkbox]), select { min-height: 44px; }
+  input, select, textarea { font-size: 16px; }
+  dialog { padding: 18px; }
+}
+
+@media (max-width: 500px) {
+  .fields { grid-template-columns: minmax(0, 1fr); }
+  .heading > button, .filters select { width: 100%; }
+  .filters label { flex: 1 1 120px; min-width: 0; }
+  .filters input { width: 100%; }
+  .student-card, article { padding: 16px; }
+  .gate { padding: 24px; margin: 6vh auto; }
+  .list .row { flex-wrap: wrap; }
+}
+
+@media (max-height: 440px) {
+  header { position: static; }
+  aside { position: static; width: auto; flex-direction: row; flex-wrap: wrap; padding: 6px 14px; }
+  aside .exit { margin: 0; }
+  main { margin-left: 0; }
+}
