@@ -188,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):self.run(False)
     def do_POST(self):self.run(True)
 
-FILES={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/logo.png":("logo.png","image/png"),"/icon.png":("icon.png","image/png"),"/favicon.svg":("favicon.svg","image/svg+xml")}
+FILES={"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/logo.png":("logo.png","image/png"),"/icon.png":("icon.png","image/png"),"/favicon.svg":("favicon.svg","image/svg+xml"),"/makerscan.ico":("makerscan.ico","image/x-icon")}
 def initialize():
     DATA.mkdir(parents=True,exist_ok=True)
     with closing(connect()) as db,db:
