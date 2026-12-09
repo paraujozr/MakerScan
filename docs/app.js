@@ -31,9 +31,30 @@ function studentCard(l){
   return `<article class="student-card ${tone}"><div class="card-cap"><small>#${String(l.id).padStart(3,"0")}</small><span class="status-chip">${label}</span></div><div class="student-id"><span class="avatar" aria-hidden="true">${esc(initials)}</span><div><h3>${esc(l.s.name)}</h3><small>RM ${esc(l.rm)} · ${esc(l.s.year)}</small><small>${esc(l.s.course)}</small></div></div><ul class="kit">${tools}</ul><div class="progress-label">Devolução <b>${returned} / ${l.items.length}</b></div><progress value="${returned}" max="${l.items.length}" aria-label="Ferramentas devolvidas"></progress><div class="meta">Retirada ${date(l.started)} · ${esc(l.operator)}<br>Prazo ${date(l.due)}</div>${closed?"":btn("return:"+l.id,"Registrar devolução →")}</article>`
 }
 function match(...vs){const norm=x=>String(x??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();return norm(vs.join(" ")).includes(norm(term))}
-async function start(){auth=await api("status");if(!auth.user){el("app").innerHTML=`<form class="gate"><img class="logo" src="./logo.png" alt="MakerScan"><div class="eyebrow">${auth.demo?"Demonstração · dados fictícios":"Maker Lab · acesso da equipe"}</div><h1>${auth.setup?"Criar administrador":"Entrar no laboratório"}</h1>${input("usuario","Usuário",auth.demo?"demo":"","required autocomplete=username")}${input("senha","Senha",auth.demo?"makerscan-demo":"","type=password required minlength=8")}<button class="primary">${auth.setup?"Criar e entrar":"Entrar"}</button><div class="err"></div></form>`;$(".gate").onsubmit=async e=>{e.preventDefault();try{await api(auth.setup?"iniciar":"entrar",Object.fromEntries(new FormData(e.target)));await start()}catch(err){$(".err").textContent=err.message}};return}await refresh();shell()}
+async function start(){auth=await api("status");if(!auth.user){el("app").innerHTML=`<form class="gate"><img class="logo" src="./brand.svg" alt="MakerScan"><div class="eyebrow">${auth.demo?"Demonstração · dados fictícios":"Maker Lab · acesso da equipe"}</div><h1>${auth.setup?"Criar administrador":"Entrar no laboratório"}</h1>${input("usuario","Usuário",auth.demo?"demo":"","required autocomplete=username")}${input("senha","Senha",auth.demo?"makerscan-demo":"","type=password required minlength=8")}<button class="primary">${auth.setup?"Criar e entrar":"Entrar"}</button><div class="err"></div></form>`;$(".gate").onsubmit=async e=>{e.preventDefault();try{await api(auth.setup?"iniciar":"entrar",Object.fromEntries(new FormData(e.target)));await start()}catch(err){$(".err").textContent=err.message}};return}await refresh();shell()}
 async function refresh(){data=await api("dados")}
-function shell(){el("app").innerHTML=`<header><img class="logo" src="./logo.png" alt="MakerScan"><input class="search" aria-label="Pesquisar" placeholder="Pesquisar aluno, RM, ferramenta ou patrimônio" value="${esc(term)}"><small>${auth.demo?"DEMO LOCAL · ":""}${esc(auth.user)}</small>${btn("reader",auth.demo?"Leitor simulado":port?"USB conectado":"Conectar USB")}</header><aside>${["Empréstimos","Inventário","Histórico",...(auth.role==="admin"?["Equipe"]:[])].map(n=>btn("nav:"+n,n,n===view?"on":"")).join("")}${btn("logout","Sair","exit")}</aside><main></main>`;$(".search").oninput=e=>{term=e.target.value;render()};render()}
+function shell(){
+  const account = esc(auth.user) + (auth.demo ? " · Demo" : "");
+  const reader = btn("reader", auth.demo ? "Leitor simulado" : port ? "USB conectado" : "Conectar USB");
+  const views = ["Empréstimos", "Inventário", "Histórico", ...(auth.role === "admin" ? ["Equipe"] : [])];
+  const navigation = views.map(n => btn("nav:"+n,n,n===view?"on":"")).join("");
+  const logout = btn("logout","Sair","exit");
+  el("app").innerHTML = `<header>
+    <img class="logo" src="./brand.svg" alt="MakerScan">
+    <input class="search" aria-label="Pesquisar aluno, RM, ferramenta ou patrimônio" placeholder="Buscar aluno ou ferramenta" value="${esc(term)}">
+    <small class="desktop-action">${account}</small><div class="desktop-action">${reader}</div>
+    <details class="mobile-menu"><summary>Menu</summary><nav aria-label="Navegação principal">
+      ${navigation}<div class="menu-account"><small>${account}</small>${reader}${logout}</div>
+    </nav></details></header><aside>${navigation}${logout}</aside><main></main>`;
+  const menu = $(".mobile-menu");
+  menu.onkeydown = e => {
+    if(e.key === "Escape"){menu.open=false;menu.querySelector("summary").focus()}
+  };
+  $(".search").onfocus = () => {menu.open=false};
+  $("main").onpointerdown = () => {menu.open=false};
+  $(".search").oninput = e => {term=e.target.value;render()};
+  render();
+}
 function render(){const loans=data.loans.map(l=>({...l,...details(l)})).reverse(),active=loans.filter(l=>l.open.length);
 let html=`<div class="eyebrow">Maker Lab &nbsp;/&nbsp; ${esc(view)}</div><div class="heading"><h1>${view==="Empréstimos"?"Painel de empréstimos":view}</h1>${view==="Empréstimos"?btn("new","+ Novo empréstimo","primary"):view==="Inventário"?btn("add","+ Cadastrar ferramenta","primary"):view==="Histórico"?btn("csv","Exportar CSV"):""}</div>`;
 if(view==="Empréstimos"){const stats=[[data.tools.filter(t=>t.state==="Disponível").length,"Disponíveis"],[data.tools.filter(t=>t.state==="Emprestada").length,"Emprestadas"],[active.length,"Empréstimos ativos"],[loans.filter(l=>l.missing||l.damage.size).length,"Com pendência"]];html+=`<div class="stats">${stats.map(([n,k])=>`<div class="stat"><small>${k}</small><strong>${String(n).padStart(2,"0")}</strong></div>`).join("")}</div><div class="filters"><h2>Empréstimos da equipe</h2><select id="filter" aria-label="Filtrar situação">${opts(["Todos","Em andamento","Devolução parcial","Pendente","Com avaria","Concluído"])}</select></div>`;
