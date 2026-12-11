@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS students(rm TEXT PRIMARY KEY,name TEXT,course TEXT,ye
 CREATE TABLE IF NOT EXISTS tools(id INTEGER PRIMARY KEY,name TEXT,asset TEXT UNIQUE,uid TEXT UNIQUE,category TEXT,location TEXT,condition TEXT,notes TEXT,photo TEXT,state TEXT);
 CREATE TABLE IF NOT EXISTS loans(id INTEGER PRIMARY KEY,rm TEXT REFERENCES students,operator TEXT,started REAL,due REAL,flag INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS items(loan INTEGER REFERENCES loans,tool INTEGER REFERENCES tools,returned REAL,PRIMARY KEY(loan,tool));
-CREATE UNIQUE INDEX IF NOT EXISTS active_tool ON items(tool) WHERE returned IS NULL;
+
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,at REAL,operator TEXT,action TEXT,detail TEXT,loan INTEGER,tool INTEGER);
 """
 def connect():
@@ -67,6 +67,16 @@ def add_user(db,p,role):
 def log(db,user,action,detail,loan=None,tool=None):
     db.execute("INSERT INTO history VALUES(NULL,?,?,?,?,?,?)",(time.time(),user,action,detail,loan,tool))
 
+def quantity(value, minimum=1):
+    check(type(value) is int and minimum <= value <= 1000000, "Quantidade inválida.")
+    return value
+
+def stock(db, tid):
+    t = db.execute("SELECT * FROM tools WHERE id=?", (tid,)).fetchone()
+    check(t, "Código sem cadastro.")
+    borrowed = db.execute("SELECT COALESCE(SUM(qty-received),0) FROM items WHERE tool=? AND returned IS NULL", (tid,)).fetchone()[0]
+    return t, borrowed
+
 def action(db,op,p,user,role):
     now=time.time()
     if op=="usuario":
@@ -76,16 +86,29 @@ def action(db,op,p,user,role):
     elif op in ("ferramenta","alterar"):
         name=field(p,"nome")
         uid=field(p,"uid").upper()
-        check(re.fullmatch(r"(?:[0-9A-F]{8}|[0-9A-F]{14}|[0-9A-F]{20})",uid),"UID inválido.")
+        check(uid.isprintable() and len(uid)<=128, "Código inválido.")
         photo=p.get("foto","")
         check(not photo or (len(photo)<1800000 and re.fullmatch(r"data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+",photo)),"Use uma foto JPG, PNG ou WebP de até 1 MB.")
         vals=(name,field(p,"patrimonio"),uid,p.get("categoria",""),p.get("local",""),p.get("condicao",""),p.get("obs",""),photo)
         if op=="ferramenta":
-            tid=db.execute("INSERT INTO tools VALUES(NULL,?,?,?,?,?,?,?,?,'Disponível')",vals).lastrowid
+            mode = p.get("mode", "individual")
+            total = quantity(p.get("total", 1))
+            check(mode=="quantity" or (mode=="individual" and total==1), "Confira o tipo de controle.")
+            tid=db.execute("INSERT INTO tools(name,asset,uid,category,location,condition,notes,photo,state,mode,total) VALUES(?,?,?,?,?,?,?,?,'Disponível',?,?)",vals+(mode,total)).lastrowid
         else:
             check(role=="admin","Apenas administradores podem corrigir cadastros.")
             tid=int(p["id"])
+            t, borrowed = stock(db, tid)
+            check(not borrowed and t["state"]!="Baixada", "Cadastro indisponível para edição.")
             state=p.get("estado")
+            if t["mode"]=="quantity":
+                total = quantity(p.get("total", t["total"]))
+                damaged = quantity(p.get("damaged", t["damaged"]), 0)
+                check(damaged<=total, "Avarias acima do total.")
+                state = "Em manutenção" if damaged==total else "Disponível"
+            else:
+                total, damaged = 1, int(state=="Em manutenção")
+            db.execute("UPDATE tools SET total=?, damaged=? WHERE id=?", (total,damaged,tid))
             check(state in ("Disponível","Em manutenção","Extraviada"),"Situação inválida.")
             changed=db.execute("UPDATE tools SET name=?,asset=?,uid=?,category=?,location=?,condition=?,notes=?,photo=?,state=? WHERE id=? AND state NOT IN ('Emprestada','Baixada')",vals+(state,tid)).rowcount
             check(changed,"Ferramenta indisponível para edição.")
@@ -94,6 +117,7 @@ def action(db,op,p,user,role):
         check(role=="admin","Somente administradores podem dar baixa.")
         reason=field(p,"motivo")
         tid=int(p["id"])
+        check(not stock(db, tid)[1], "Há unidades emprestadas.")
         changed=db.execute("UPDATE tools SET state='Baixada' WHERE id=? AND state IN ('Disponível','Em manutenção','Extraviada')",(tid,)).rowcount
         check(changed,"Baixa indisponível. Confira se há um empréstimo aberto ou se o item já foi baixado.")
         log(db,user,"Baixa de inventário",reason,tool=tid)
@@ -103,22 +127,42 @@ def action(db,op,p,user,role):
         due=float(p["prazo"])
         check(due>now,"Selecione um prazo futuro.")
         lid=db.execute("INSERT INTO loans(rm,operator,started,due) VALUES(?,?,?,?)",(rm,user,now,due)).lastrowid
-        ids=p["itens"]
-        check(isinstance(ids,list) and ids and len(set(ids))==len(ids),"Confira os itens da retirada.")
-        for tid in ids:
-            check(db.execute("UPDATE tools SET state='Emprestada' WHERE id=? AND state='Disponível'",(tid,)).rowcount,"Uma ferramenta já está indisponível. Atualize a conferência.")
-            db.execute("INSERT INTO items VALUES(?,?,NULL)",(lid,tid))
-            log(db,user,"Retirada",rm,lid,tid)
+        entries = p["itens"]
+        check(isinstance(entries,list) and entries, "Confira os itens da retirada.")
+        seen = set()
+        for entry in entries:
+            item = entry if isinstance(entry,dict) else {"id":entry}
+            tid = item["id"]
+            qty = quantity(item.get("qty",1))
+            check(tid not in seen, "Código repetido.")
+            seen.add(tid)
+            t, borrowed = stock(db, tid)
+            available = t["total"] - t["damaged"] - borrowed
+            check(t["state"]=="Disponível" and qty<=available, "Estoque insuficiente ou item indisponível.")
+            db.execute("INSERT INTO items(loan,tool,qty) VALUES(?,?,?)",(lid,tid,qty))
+            if qty==available:
+                db.execute("UPDATE tools SET state='Emprestada' WHERE id=?",(tid,))
+            log(db,user,"Retirada",f"{rm} · {qty} un.",lid,tid)
     elif op=="devolver":
         lid=int(p["id"])
         check(db.execute("SELECT 1 FROM items WHERE loan=? AND returned IS NULL",(lid,)).fetchone(),"Empréstimo concluído.")
         check(p["itens"] or p.get("falta"),"Escaneie um item ou registre a falta.")
         for item in p["itens"]:
             tid=item["id"]
-            check(db.execute("UPDATE items SET returned=? WHERE loan=? AND tool=? AND returned IS NULL",(now,lid,tid)).rowcount,"Item já devolvido ou de outro empréstimo.")
-            state="Em manutenção" if item.get("avaria") else "Disponível"
-            db.execute("UPDATE tools SET state=? WHERE id=?",(state,tid))
-            log(db,user,"Devolução",state,lid,tid)
+            qty = quantity(item.get("qty",1))
+            bad = quantity(item.get("bad",qty if item.get("avaria") else 0),0)
+            check(bad<=qty,"Avarias acima da devolução.")
+            changed = db.execute("""UPDATE items SET received=received+?,bad=bad+?,
+                returned=CASE WHEN received+?=qty THEN ? END
+                WHERE loan=? AND tool=? AND returned IS NULL AND received+?<=qty""",
+                (qty,bad,qty,now,lid,tid,qty)).rowcount
+            check(changed, "Quantidade acima da pendência deste empréstimo.")
+            t, borrowed = stock(db, tid)
+            available = t["total"] - t["damaged"] - bad - borrowed
+            state = "Disponível" if available else ("Emprestada" if borrowed else "Em manutenção")
+            db.execute("UPDATE tools SET state=?, damaged=damaged+? WHERE id=?",(state,bad,tid))
+            detail = f"{qty} devolvida(s) · {bad} avariada(s)" if t["mode"]=="quantity" else state
+            log(db,user,"Devolução",detail,lid,tid)
         if p.get("falta"):
             db.execute("UPDATE loans SET flag=1 WHERE id=?",(lid,))
             log(db,user,"Conferência com falta","Itens restantes sinalizados",lid)
@@ -188,11 +232,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):self.run(False)
     def do_POST(self):self.run(True)
 
-FILES={"/brand.svg":("brand.svg","image/svg+xml"),"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/logo.png":("logo.png","image/png"),"/icon.png":("icon.png","image/png"),"/favicon.svg":("favicon.svg","image/svg+xml"),"/makerscan.ico":("makerscan.ico","image/x-icon")}
+FILES={"/zxing.min.js":("zxing.min.js","text/javascript"),"/brand.svg":("brand.svg","image/svg+xml"),"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/logo.png":("logo.png","image/png"),"/icon.png":("icon.png","image/png"),"/favicon.svg":("favicon.svg","image/svg+xml"),"/makerscan.ico":("makerscan.ico","image/x-icon")}
 def initialize():
     DATA.mkdir(parents=True,exist_ok=True)
     with closing(connect()) as db,db:
         db.executescript(SCHEMA)
+        db.execute("BEGIN IMMEDIATE")
+        for table, additions in {
+            "tools": {"mode":"TEXT DEFAULT 'individual'", "total":"INTEGER DEFAULT 1", "damaged":"INTEGER DEFAULT 0"},
+            "items": {"qty":"INTEGER DEFAULT 1", "received":"INTEGER DEFAULT 0", "bad":"INTEGER DEFAULT 0"}
+        }.items():
+            columns = {row["name"] for row in db.execute("PRAGMA table_info("+table+")")}
+            for column, definition in additions.items():
+                if column not in columns:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        db.execute("UPDATE items SET received=qty WHERE returned IS NOT NULL AND received=0")
+        db.execute("UPDATE tools SET damaged=1 WHERE mode='individual' AND state='Em manutenção'")
+        db.execute("DROP INDEX IF EXISTS active_tool")
+        db.execute("CREATE INDEX IF NOT EXISTS outstanding ON items(tool) WHERE returned IS NULL")
         if DEMO and not db.execute("SELECT 1 FROM users").fetchone():
             add_user(db,{"usuario":"demo","senha":"makerscan-demo"},"admin")
             for i,n in enumerate(("Multímetro digital","Alicate universal","Paquímetro","Chave Phillips","Estação de solda","Parafusadeira")):

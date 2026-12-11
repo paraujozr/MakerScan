@@ -59,3 +59,58 @@ class Circulacao(unittest.TestCase):
         with self.assertRaises(ValueError):self.loan([1,1])
         self.assertEqual(len(self.state()["loans"]),0)
 
+    def lote(self):
+        self.act("ferramenta",dict(nome="Martelo",uid="MART-6",patrimonio="LT-01",mode="quantity",total=6))
+
+    def saldo(self):
+        state=self.state()
+        t=next(t for t in state["tools"] if t["uid"]=="MART-6")
+        out=sum(i["qty"]-i["received"] for i in state["items"] if i["tool"]==t["id"])
+        return t["total"]-t["damaged"]-out,out,t["damaged"]
+
+    def test_seis_martelos(self):
+        self.lote()
+        self.assertEqual(self.saldo(),(6,0,0))
+        self.loan([dict(id=4,qty=6)])
+        self.assertEqual(self.saldo(),(0,6,0))
+        with self.assertRaises(ValueError):
+            self.loan([1,dict(id=4,qty=1)])
+        self.assertEqual(self.state()["tools"][0]["state"],"Disponível")
+        self.assertEqual(len(self.state()["loans"]),1)
+        self.act("devolver",dict(id=1,itens=[dict(id=4,qty=5)]))
+        self.assertEqual(self.saldo(),(5,1,0))
+        with self.assertRaises(ValueError):
+            self.act("devolver",dict(id=1,itens=[dict(id=4,qty=2)]))
+        self.act("devolver",dict(id=1,itens=[dict(id=4)]))
+        self.assertEqual(self.saldo(),(6,0,0))
+
+    def test_lote_concorrente(self):
+        self.lote()
+        def tentar(_):
+            try:
+                self.loan([dict(id=4,qty=4)])
+                return True
+            except ValueError:
+                return False
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sum(pool.map(tentar, range(2))),1)
+        self.assertEqual(self.saldo(),(2,4,0))
+        self.loan([dict(id=4,qty=2)])
+        with self.assertRaises(ValueError):
+            self.act("devolver",dict(id=2,itens=[dict(id=4,qty=3)]))
+        self.act("devolver",dict(id=1,itens=[dict(id=4,qty=3,bad=2)]))
+        self.assertEqual(self.saldo(),(1,3,2))
+        with self.assertRaises(ValueError):
+            self.act("baixar",dict(id=4,motivo="Descarte"))
+        with self.assertRaises(ValueError):
+            self.act("devolver",dict(id=2,itens=[dict(id=4,qty=1,bad=2)]))
+        self.assertEqual(self.saldo(),(1,3,2))
+
+    def test_quantidades_invalidas(self):
+        self.lote()
+        for qty in [0,-1,1.5,True,7]:
+            with self.assertRaises(ValueError):
+                self.loan([dict(id=4,qty=qty)])
+        with self.assertRaises(ValueError):
+            self.loan([dict(id=1,qty=2)])
+        self.assertEqual(self.saldo(),(6,0,0))
