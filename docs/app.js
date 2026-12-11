@@ -174,6 +174,7 @@ function inventory(){
       ${group.length>1&&t.mode==="quantity"?`<small>${t.available} de ${t.total} disponíveis · ${t.out} emprestadas · ${t.damaged} avariadas</small>`:""}
       ${t.photo?`<img class="thumb" src="${esc(t.photo)}" alt="">`:""}
       <small>${esc([t.condition,t.notes].filter(Boolean).join(" · "))}</small>
+      ${auth.role==="admin"&&!["Baixada","Extraviada"].includes(t.state)?btn("stock:"+t.id,"Ajustar quantidade"):""}
       ${auth.role==="admin"&&!t.out&&t.state!=="Baixada"?btn("edit:"+t.id,"Editar cadastro")+btn("retire:"+t.id,"Excluir do inventário","retire"):""}
       </section>`).join("");
     cards.push(`<article><div class="row"><h3>${esc(first.name)}</h3><span class="badge">${first.mode==="quantity"?"Por quantidade":"Individual"}</span></div>
@@ -183,6 +184,26 @@ function inventory(){
   return `<div class="filters"><select id="filter" aria-label="Situação">${opts(["Todos","Disponível","Emprestada","Em manutenção","Extraviada","Baixada"])}</select></div><div class="grid">${cards.join("")||empty("Nenhuma ferramenta nesta seleção.")}</div>`;
 }
 
+function adjustStock(id){
+  const t=tool(id);
+  const minimum=Math.max(1,t.out+t.damaged);
+  modal("Ajustar quantidade",`<p><strong>${esc(t.name)}</strong> · ${esc(t.asset)}</p>
+    <small>Total atual ${t.total} · Emprestadas ${t.out} · Avariadas ${t.damaged}</small>
+    ${input("total","Quantidade total",t.total,"type=number min="+minimum+" max=1000000 required")}
+    <p class="muted" id="balance"></p>
+    ${t.mode==="individual"?"<small>Acima de uma unidade, o controle passa para Por quantidade e o código é compartilhado.</small>":""}
+    ${input("motivo","Motivo do ajuste","","required maxlength=180")}`,
+    "Salvar quantidade",p=>api("ajustar",{id,total:Number(p.total),anterior:t.total,motivo:p.motivo}));
+  const field=$("[name=total]");
+  field.oninput=()=>{
+    el("balance").textContent=field.validity.valid
+      ? "Disponíveis após o ajuste · "+(field.valueAsNumber-t.out-t.damaged)
+      : "Informe um total de "+minimum+" a 1.000.000.";
+  };
+  field.oninput();
+  field.focus();
+  field.select();
+}
 function retireTool(id){
   const t=tool(id);
   modal("Excluir do inventário",`<p><strong>${esc(t.name)}</strong> · ${esc(t.asset)} · ${t.total} unidade(s)</p><p class="muted">A ferramenta sairá do estoque ativo. A baixa ficará no histórico com seu usuário e o motivo.</p><label>Motivo da baixa<select name="motivo" required><option value="">Selecione o motivo</option>${opts(["Quebra sem reparo","Descarte","Extravio definitivo","Outro"])}</select></label>${input("observacao","Observação","","maxlength=180")}`,"Confirmar baixa",p=>{
@@ -191,17 +212,23 @@ function retireTool(id){
   })
 }
 function itemForm(id){let t=id?tool(id):{};modal(id?"Editar ferramenta":"Cadastrar ferramenta",`<div class="fields">${input("nome","Nome da ferramenta",t.name,"required")}${input("patrimonio","Patrimônio",t.asset,"required")}${input("categoria","Categoria",t.category)}${input("local","Local",t.location)}${input("condicao","Conservação",t.condition)}${input("obs","Observações",t.notes)}
-<label>Controle<select name="mode" ${id?"disabled":""}><option value="individual">Individual</option><option value="quantity">Por quantidade</option></select></label>
+<label>Controle<select name="mode" ${t.mode==="quantity"?"disabled":""}><option value="individual">Individual</option><option value="quantity">Por quantidade</option></select></label>
 ${input("total","Quantidade total",t.total||1,"type=number min=1 max=1000000 required")}
 ${id&&t.mode==="quantity"?input("damaged","Unidades avariadas",t.damaged,"type=number min=0 required"):""}<label>Foto<input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>${id?`<label>Situação<select name="estado">${opts([t.state,...["Disponível","Em manutenção","Extraviada"].filter(v=>v!==t.state)])}</select></label>${input("motivo","Motivo da alteração","","required")}`:""}</div>${scanbox(t)}`,"Salvar ferramenta",async p=>{p.total=Number(p.total);
+if(id)p.anterior=t.total;
 if(p.damaged!==undefined)p.damaged=Number(p.damaged);
 let foto=t.photo||"";const file=el("photo").files[0];if(file){if(file.size>1048576)throw Error("Selecione uma foto de até 1 MB.");foto=await new Promise((r,j)=>{const fr=new FileReader;fr.onload=()=>r(fr.result);fr.onerror=j;fr.readAsDataURL(file)})}await api(id?"alterar":"ferramenta",{...p,foto,id})});
 const mode=$("[name=mode]"), total=$("[name=total]");
 mode.value=t.mode||"individual";
 mode.onchange=()=>{
-  total.readOnly=mode.value==="individual";
-  if(total.readOnly)total.value=1;
-  if(id&&mode.value==="quantity")$("[name=estado]").parentElement.hidden=true;
+  if(mode.value==="individual")total.value=1;
+  if(id)$("[name=estado]").parentElement.hidden=mode.value==="quantity";
+};
+total.oninput=()=>{
+  if(total.valueAsNumber>1 && mode.value==="individual"){
+    mode.value="quantity";
+    mode.onchange();
+  }
 };
 mode.onchange();
 operation=uid=>{if(data.tools.some(x=>x.uid===uid&&x.id!==id))throw Error("Etiqueta vinculada a outra ferramenta.");$("[name=uid]").value=uid;return "Etiqueta vinculada à conferência."}}
@@ -255,6 +282,6 @@ el("barcode").focus();
 function read(uid){if(!operation||!el("panel").open)return;let ok=true;try{if(!uid||uid.length>128)throw Error("Código inválido.");el("feedback").textContent=operation(uid)}catch(e){el("feedback").textContent=e.message;ok=false}el("feedback").className=ok?"good":"alert";const box=$(".scan");box.classList.remove("live");void box.offsetWidth;box.classList.add("live");try{tone??=new AudioContext();const osc=tone.createOscillator(),g=tone.createGain();osc.connect(g);g.connect(tone.destination);osc.frequency.value=ok?760:260;g.gain.value=.04;osc.start();osc.stop(tone.currentTime+.075)}catch{}}
 let tone;
 async function usb(){if(auth.demo){msg("No cadastro ou na conferência, selecione o campo de código e use o leitor USB com Enter.");return}if(port){msg("Leitor USB conectado.");return}if(!navigator.serial)throw Error("Abra o MakerScan no Edge ou Chrome para usar USB.");const device=await navigator.serial.requestPort();await device.open({baudRate:115200});port=device;shell();let buf="",decoder=new TextDecoder(),seen=new Set();const reader=device.readable.getReader();try{while(true){const {done,value}=await reader.read();if(done)break;buf+=decoder.decode(value,{stream:true});let n;while((n=buf.indexOf("\n"))>=0){const line=buf.slice(0,n);buf=buf.slice(n+1);try{const e=JSON.parse(line);if(e.event&&/^[0-9A-F]{8,20}$/.test(e.uid)&&!seen.has(e.event)){seen.add(e.event);if(seen.size>512)seen.delete(seen.values().next().value);read(e.uid)}}catch{}}if(buf.length>4096)buf=""}}finally{reader.releaseLock();await device.close().catch(()=>{});port=null;shell();if(el("feedback"))el("feedback").textContent="Leitor desconectado. Reconecte para continuar.";msg("USB desconectado.")}}
-document.onclick=async e=>{const b=e.target.closest("[data-do]");if(!b)return;const [cmd,arg]=b.dataset.do.split(":");try{if(cmd==="nav"){window.scrollTo(0,0);view=arg;filter=term="";await refresh();shell()}if(cmd==="close")el("panel").close();if(cmd==="new"){await refresh();loanForm()}if(cmd==="return"){await refresh();loanForm(+arg)}if(cmd==="add")itemForm();if(cmd==="edit")itemForm(+arg);if(cmd==="retire")retireTool(+arg);if(cmd==="reader")await usb();if(cmd==="include")captureCode();if(cmd==="camera")await toggleCamera(b);if(cmd==="simulate"){const s=el("sample").value;read(s==="nova"?"04"+crypto.randomUUID().replaceAll("-","").slice(0,12).toUpperCase():s)}if(cmd==="user")modal("Cadastrar operador",input("usuario","Usuário","","required")+input("senha","Senha inicial","","type=password minlength=8 required"),"Criar acesso",p=>api("usuario",p));if(cmd==="logout"){await api("sair",{});location.reload()}if(cmd==="csv"){const cell=v=>{let s=String(v??"");if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};const csv=[["Data","Movimento","Ferramenta","Aluno / RM","Operador","Detalhe"],...hist().map(histrow)].map(row=>row.map(cell).join(";")).join("\r\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));a.download="MakerScan-historico.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}catch(err){const f=$("#panel[open] .err");if(f)f.textContent=err.message;else msg(err.message)}};
+document.onclick=async e=>{const b=e.target.closest("[data-do]");if(!b)return;const [cmd,arg]=b.dataset.do.split(":");try{if(cmd==="nav"){window.scrollTo(0,0);view=arg;filter=term="";await refresh();shell()}if(cmd==="close")el("panel").close();if(cmd==="new"){await refresh();loanForm()}if(cmd==="return"){await refresh();loanForm(+arg)}if(cmd==="add")itemForm();if(cmd==="stock"){await refresh();adjustStock(+arg)}if(cmd==="edit")itemForm(+arg);if(cmd==="retire")retireTool(+arg);if(cmd==="reader")await usb();if(cmd==="include")captureCode();if(cmd==="camera")await toggleCamera(b);if(cmd==="simulate"){const s=el("sample").value;read(s==="nova"?"04"+crypto.randomUUID().replaceAll("-","").slice(0,12).toUpperCase():s)}if(cmd==="user")modal("Cadastrar operador",input("usuario","Usuário","","required")+input("senha","Senha inicial","","type=password minlength=8 required"),"Criar acesso",p=>api("usuario",p));if(cmd==="logout"){await api("sair",{});location.reload()}if(cmd==="csv"){const cell=v=>{let s=String(v??"");if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};const csv=[["Data","Movimento","Ferramenta","Aluno / RM","Operador","Detalhe"],...hist().map(histrow)].map(row=>row.map(cell).join(";")).join("\r\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"}));a.download="MakerScan-historico.csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}}catch(err){const f=$("#panel[open] .err");if(f)f.textContent=err.message;else msg(err.message)}};
 el("panel").onclose=()=>{stopCamera();operation=null};setInterval(()=>{if(auth?.user&&!el("panel").open&&view==="Empréstimos"&&data)refresh().then(render).catch(e=>msg(e.message))},30000);start().catch(e=>msg(e.message))
 })();

@@ -39,7 +39,17 @@
       const rm=d.loans.find(l=>l.id===loan)?.rm;
       d.history.unshift({id:d.history.length+1,at:now(),operator:"demo",action,detail,loan,tool:t.id,toolname:t.name,asset:t.asset,rm,student:d.students.find(s=>s.rm===rm)?.name});
     }
-    if(path==="baixar"){
+    if(path==="ajustar"){
+      const t=get(p.id), out=borrowed(p.id), total=count(p.total);
+      requireValue(t&&!["Baixada","Extraviada"].includes(t.state)&&p.motivo?.trim(),"Confira o item e o motivo.");
+      requireValue(t.total===p.anterior,"O estoque mudou. Reabra o ajuste.");
+      requireValue(total>=out+t.damaged,"Total abaixo das unidades emprestadas e avariadas.");
+      const previous=t.total;
+      t.total=total;
+      if(total>1)t.mode="quantity";
+      t.state=total>out+t.damaged?"Disponível":out?"Emprestada":"Em manutenção";
+      log("Ajuste de estoque",t,previous+" → "+total+" · "+p.motivo.trim());
+    } else if(path==="baixar"){
       const t=get(p.id);requireValue(t&&!borrowed(t.id)&&!["Emprestada","Baixada"].includes(t.state)&&p.motivo,"Baixa indisponível.");
       t.state="Baixada";log("Baixa de inventário",t,p.motivo);
     } else if(path==="ferramenta"||path==="alterar"){
@@ -50,7 +60,11 @@
       requireValue(!d.tools.some(t=>t.id!==p.id&&(t.uid===p.uid||t.asset===p.patrimonio)),"Etiqueta ou patrimônio já cadastrado.");
       const t=path==="alterar"?get(p.id):{id:Math.max(0,...d.tools.map(t=>t.id))+1};
       requireValue(t&&!borrowed(t.id)&&!["Emprestada","Baixada"].includes(t.state),"Item indisponível.");
-      t.mode=t.mode??p.mode??"individual";
+      if(path==="alterar"){
+        requireValue(p.anterior===undefined||p.anterior===t.total,"O estoque mudou. Reabra o cadastro.");
+        requireValue(t.state!=="Extraviada"||p.mode!=="quantity","Regularize o extravio antes de converter.");
+      }
+      t.mode=t.mode==="quantity"?"quantity":p.mode??"individual";
       t.total=count(p.total??t.total??1);
       requireValue(t.mode==="quantity" || (t.mode==="individual"&&t.total===1),"Controle inválido.");
       t.damaged=t.mode==="quantity"?count(p.damaged??t.damaged??0,0):Number(p.estado==="Em manutenção");

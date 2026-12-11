@@ -101,18 +101,38 @@ def action(db,op,p,user,role):
             t, borrowed = stock(db, tid)
             check(not borrowed and t["state"]!="Baixada", "Cadastro indisponível para edição.")
             state=p.get("estado")
-            if t["mode"]=="quantity":
+            check(p.get("anterior",t["total"])==t["total"], "O estoque mudou. Reabra o cadastro.")
+            mode = p.get("mode",t["mode"])
+            check(mode in ("individual","quantity"), "Controle inválido.")
+            check(t["mode"]==mode or mode=="quantity", "Controle inválido.")
+            if mode=="quantity":
+                check(t["state"]!="Extraviada", "Regularize o extravio antes de converter.")
                 total = quantity(p.get("total", t["total"]))
                 damaged = quantity(p.get("damaged", t["damaged"]), 0)
                 check(damaged<=total, "Avarias acima do total.")
                 state = "Em manutenção" if damaged==total else "Disponível"
             else:
+                check(p.get("total",1)==1, "Confira o tipo de controle.")
                 total, damaged = 1, int(state=="Em manutenção")
-            db.execute("UPDATE tools SET total=?, damaged=? WHERE id=?", (total,damaged,tid))
+            db.execute("UPDATE tools SET mode=?, total=?, damaged=? WHERE id=?", (mode,total,damaged,tid))
             check(state in ("Disponível","Em manutenção","Extraviada"),"Situação inválida.")
             changed=db.execute("UPDATE tools SET name=?,asset=?,uid=?,category=?,location=?,condition=?,notes=?,photo=?,state=? WHERE id=? AND state NOT IN ('Emprestada','Baixada')",vals+(state,tid)).rowcount
             check(changed,"Ferramenta indisponível para edição.")
         log(db,user,"Cadastro" if op=="ferramenta" else "Correção",name+" · "+uid+" "+p.get("motivo",""),tool=tid)
+    elif op=="ajustar":
+        check(role=="admin","Apenas administradores podem ajustar o estoque.")
+        tid=int(p["id"])
+        t, borrowed=stock(db,tid)
+        total=quantity(p["total"])
+        reason=field(p,"motivo")
+        check(t["state"] not in ("Baixada","Extraviada"),"Item indisponível.")
+        check(t["total"]==p["anterior"], "O estoque mudou. Reabra o ajuste.")
+        reserved=borrowed+t["damaged"]
+        check(total>=reserved,"Total abaixo das unidades emprestadas e avariadas.")
+        state="Disponível" if total>reserved else ("Emprestada" if borrowed else "Em manutenção")
+        mode="quantity" if total>1 else t["mode"]
+        db.execute("UPDATE tools SET mode=?,total=?,state=? WHERE id=?",(mode,total,state,tid))
+        log(db,user,"Ajuste de estoque",f"{t['total']} → {total} · {reason}",tool=tid)
     elif op=="baixar":
         check(role=="admin","Somente administradores podem dar baixa.")
         reason=field(p,"motivo")
