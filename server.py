@@ -1,4 +1,5 @@
 """MakerScan • aplicação local do balcão."""
+import base64
 import csv
 import hashlib
 import hmac
@@ -21,9 +22,8 @@ from threading import Timer
 
 ROOT = Path(__file__).resolve().parent
 PORT = int(os.environ.get("MAKERSCAN_PORT", "4873"))
-DEMO = "--demo" in sys.argv
 DATA = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MakerScan"
-DB = DATA / ("demonstracao.db" if DEMO else "laboratorio.db")
+DB = DATA / "laboratorio.db"
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY, secret TEXT, role TEXT);
@@ -65,7 +65,7 @@ def add_user(db,p,role):
     return name
 
 def log(db,user,action,detail,loan=None,tool=None):
-    db.execute("INSERT INTO history VALUES(NULL,?,?,?,?,?,?)",(time.time(),user,action,detail,loan,tool))
+    return db.execute("INSERT INTO history VALUES(NULL,?,?,?,?,?,?)",(time.time(),user,action,detail,loan,tool)).lastrowid
 
 def quantity(value, minimum=1):
     check(type(value) is int and minimum <= value <= 1000000, "Quantidade inválida.")
@@ -107,17 +107,26 @@ def action(db,op,p,user,role):
             check(t["mode"]==mode or mode=="quantity", "Controle inválido.")
             if mode=="quantity":
                 check(t["state"]!="Extraviada", "Regularize o extravio antes de converter.")
-                total = quantity(p.get("total", t["total"]))
+                total = quantity(p.get("total", t["total"]), 0 if not t["total"] else 1)
                 damaged = quantity(p.get("damaged", t["damaged"]), 0)
                 check(damaged<=total, "Avarias acima do total.")
-                state = "Em manutenção" if damaged==total else "Disponível"
+                if not total:
+                    state = "Sem estoque"
+                elif t["state"]=="A conferir" and state=="A conferir":
+                    state = "A conferir"
+                else:
+                    state = "Em manutenção" if damaged==total else "Disponível"
             else:
                 check(p.get("total",1)==1, "Confira o tipo de controle.")
                 total, damaged = 1, int(state=="Em manutenção")
             db.execute("UPDATE tools SET mode=?, total=?, damaged=? WHERE id=?", (mode,total,damaged,tid))
-            check(state in ("Disponível","Em manutenção","Extraviada"),"Situação inválida.")
+            check(state in ("Disponível","Em manutenção","Extraviada","A conferir","Sem estoque"),"Situação inválida.")
             changed=db.execute("UPDATE tools SET name=?,asset=?,uid=?,category=?,location=?,condition=?,notes=?,photo=?,state=? WHERE id=? AND state NOT IN ('Emprestada','Baixada')",vals+(state,tid)).rowcount
             check(changed,"Ferramenta indisponível para edição.")
+        if "unidade" in p:
+            unit=str(p["unidade"]).strip()
+            check(len(unit)<=32,"Unidade inválida.")
+            db.execute("UPDATE tools SET unit=? WHERE id=?",(unit,tid))
         log(db,user,"Cadastro" if op=="ferramenta" else "Correção",name+" · "+uid+" "+p.get("motivo",""),tool=tid)
     elif op=="ajustar":
         check(role=="admin","Apenas administradores podem ajustar o estoque.")
@@ -125,7 +134,7 @@ def action(db,op,p,user,role):
         t, borrowed=stock(db,tid)
         total=quantity(p["total"])
         reason=field(p,"motivo")
-        check(t["state"] not in ("Baixada","Extraviada"),"Item indisponível.")
+        check(t["state"] not in ("Baixada","Extraviada","A conferir"),"Item indisponível.")
         check(t["total"]==p["anterior"], "O estoque mudou. Reabra o ajuste.")
         reserved=borrowed+t["damaged"]
         check(total>=reserved,"Total abaixo das unidades emprestadas e avariadas.")
@@ -138,7 +147,7 @@ def action(db,op,p,user,role):
         reason=field(p,"motivo")
         tid=int(p["id"])
         check(not stock(db, tid)[1], "Há unidades emprestadas.")
-        changed=db.execute("UPDATE tools SET state='Baixada' WHERE id=? AND state IN ('Disponível','Em manutenção','Extraviada')",(tid,)).rowcount
+        changed=db.execute("UPDATE tools SET state='Baixada' WHERE id=? AND state IN ('Disponível','Em manutenção','Extraviada','A conferir','Sem estoque')",(tid,)).rowcount
         check(changed,"Baixa indisponível. Confira se há um empréstimo aberto ou se o item já foi baixado.")
         log(db,user,"Baixa de inventário",reason,tool=tid)
     elif op=="emprestar":
@@ -182,7 +191,13 @@ def action(db,op,p,user,role):
             state = "Disponível" if available else ("Emprestada" if borrowed else "Em manutenção")
             db.execute("UPDATE tools SET state=?, damaged=damaged+? WHERE id=?",(state,bad,tid))
             detail = f"{qty} devolvida(s) · {bad} avariada(s)" if t["mode"]=="quantity" else state
-            log(db,user,"Devolução",detail,lid,tid)
+            event = log(db,user,"Devolução",detail,lid,tid)
+            if item.get("photo"):
+                check(bad > 0, "A foto exige uma avaria.")
+                photo = base64.b64decode(item["photo"], validate=True)
+                check(len(photo) <= 600000 and photo.startswith(b"\xff\xd8\xff") and
+                      photo.endswith(b"\xff\xd9"), "Foto JPEG inválida ou muito grande.")
+                db.execute("INSERT INTO damage_photos VALUES(?,?)", (event,photo))
         if p.get("falta"):
             db.execute("UPDATE loans SET flag=1 WHERE id=?",(lid,))
             log(db,user,"Conferência com falta","Itens restantes sinalizados",lid)
@@ -190,7 +205,7 @@ def action(db,op,p,user,role):
         raise ValueError("Operação desconhecida.")
 
 def snapshot(db):
-    return {k:rows(db,"SELECT * FROM "+k) for k in ("tools","loans","items","students")}|{"history":rows(db,"SELECT h.*,s.name student,s.rm,t.name toolname,t.asset FROM history h LEFT JOIN loans l ON l.id=h.loan LEFT JOIN students s ON s.rm=l.rm LEFT JOIN tools t ON t.id=h.tool ORDER BY h.id DESC")}
+    return {k:rows(db,"SELECT * FROM "+k) for k in ("tools","loans","items","students")}|{"history":rows(db,"SELECT h.*,EXISTS(SELECT 1 FROM damage_photos WHERE event=h.id) has_photo,s.name student,s.rm,t.name toolname,t.asset FROM history h LEFT JOIN loans l ON l.id=h.loan LEFT JOIN students s ON s.rm=l.rm LEFT JOIN tools t ON t.id=h.tool ORDER BY h.id DESC")}
 
 class Handler(BaseHTTPRequestHandler):
     def send(self,code,data,kind="application/json",cookie=None):
@@ -205,8 +220,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def dispatch(self,post):
-        host=f"127.0.0.1:{self.server.server_port}"
-        if self.headers.get("Host")!=host or (post and self.headers.get("Origin")!="http://"+host):
+        host=f"{self.server.server_address[0]}:{self.server.server_port}"
+        scheme="http" if self.server.server_address[0]=="127.0.0.1" else "https"
+        if self.headers.get("Host")!=host or (post and self.headers.get("Origin")!=scheme+"://"+host):
             return self.send(403,{"error":"Origem inválida."})
         if not post and self.path in FILES:
             fn,mime=FILES[self.path]
@@ -214,11 +230,11 @@ class Handler(BaseHTTPRequestHandler):
         cookie=SimpleCookie(self.headers.get("Cookie",""))
         token=cookie["maker"].value if "maker" in cookie else ""
         with closing(connect()) as db, db:
-            if post: db.execute("BEGIN IMMEDIATE")
+            db.execute("BEGIN IMMEDIATE" if post else "BEGIN")
             actor=db.execute("SELECT name,role FROM users JOIN sessions ON operator=name WHERE token=? AND expires>?",(token,time.time())).fetchone()
             first=not db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
             if not post and self.path=="/status":
-                return self.send(200,{"user":actor[0] if actor else None,"role":actor[1] if actor else None,"setup":first,"demo":DEMO})
+                return self.send(200,{"user":actor[0] if actor else None,"role":actor[1] if actor else None,"setup":first})
             if post:
                 size=int(self.headers.get("Content-Length",0))
                 check(0<size<2000000,"Requisição muito grande.")
@@ -234,8 +250,14 @@ class Handler(BaseHTTPRequestHandler):
                     token=secrets.token_urlsafe(32)
                     db.execute("INSERT INTO sessions VALUES(?,?,?)",(token,name,time.time()+36000))
                     db.commit()
-                    return self.send(200,{},cookie="maker="+token+"; HttpOnly; SameSite=Strict; Path=/")
+                    return self.send(200,{},cookie="maker="+token+"; HttpOnly; SameSite=Strict; Path=/"+("; Secure" if scheme=="https" else ""))
             if not actor:return self.send(401,{"error":"Entre para continuar."})
+            if not post and re.fullmatch(r"/avarias/[0-9]+", self.path):
+                row = db.execute("SELECT jpeg FROM damage_photos WHERE event=?",
+                                 (self.path.split("/")[-1],)).fetchone()
+                if row:
+                    return self.send(200,row[0],"image/jpeg")
+                return self.send(404,{"error":"Foto não encontrada."})
             if not post and self.path=="/dados":return self.send(200,snapshot(db))
             if post:
                 if self.path=="/sair":db.execute("DELETE FROM sessions WHERE token=?",(token,))
@@ -252,14 +274,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):self.run(False)
     def do_POST(self):self.run(True)
 
-FILES={"/zxing.min.js":("zxing.min.js","text/javascript"),"/brand.svg":("brand.svg","image/svg+xml"),"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/logo.png":("logo.png","image/png"),"/icon.png":("icon.png","image/png"),"/favicon.svg":("favicon.svg","image/svg+xml"),"/makerscan.ico":("makerscan.ico","image/x-icon")}
+FILES={"/labels.js":("labels.js","text/javascript"),"/labels.css":("labels.css","text/css"),"/zxing.min.js":("zxing.min.js","text/javascript"),"/brand.svg":("brand.svg","image/svg+xml"),"/":("index.html","text/html; charset=utf-8"),"/app.js":("app.js","text/javascript; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/logo.png":("logo.png","image/png"),"/icon.png":("icon.png","image/png"),"/favicon.svg":("favicon.svg","image/svg+xml"),"/makerscan.ico":("makerscan.ico","image/x-icon")}
+FILES.update({
+    "/manifest.webmanifest": ("manifest.webmanifest","application/manifest+json"),
+    "/sw.js": ("sw.js","text/javascript; charset=utf-8"),
+    "/icon-512.png": ("icon-512.png","image/png"),
+})
+
 def initialize():
     DATA.mkdir(parents=True,exist_ok=True)
     with closing(connect()) as db,db:
         db.executescript(SCHEMA)
+        db.execute("CREATE TABLE IF NOT EXISTS damage_photos(event INTEGER PRIMARY KEY REFERENCES history(id), jpeg BLOB NOT NULL)")
         db.execute("BEGIN IMMEDIATE")
         for table, additions in {
-            "tools": {"mode":"TEXT DEFAULT 'individual'", "total":"INTEGER DEFAULT 1", "damaged":"INTEGER DEFAULT 0"},
+            "tools": {"unit":"TEXT DEFAULT ''", "mode":"TEXT DEFAULT 'individual'", "total":"INTEGER DEFAULT 1", "damaged":"INTEGER DEFAULT 0"},
             "items": {"qty":"INTEGER DEFAULT 1", "received":"INTEGER DEFAULT 0", "bad":"INTEGER DEFAULT 0"}
         }.items():
             columns = {row["name"] for row in db.execute("PRAGMA table_info("+table+")")}
@@ -270,15 +299,9 @@ def initialize():
         db.execute("UPDATE tools SET damaged=1 WHERE mode='individual' AND state='Em manutenção'")
         db.execute("DROP INDEX IF EXISTS active_tool")
         db.execute("CREATE INDEX IF NOT EXISTS outstanding ON items(tool) WHERE returned IS NULL")
-        if DEMO and not db.execute("SELECT 1 FROM users").fetchone():
-            add_user(db,{"usuario":"demo","senha":"makerscan-demo"},"admin")
-            for i,n in enumerate(("Multímetro digital","Alicate universal","Paquímetro","Chave Phillips","Estação de solda","Parafusadeira")):
-                action(db,"ferramenta",dict(nome=n,uid=f"04{i+1:012X}",patrimonio=f"MK-{i+1:03}",local="Bancada 01"),"demo","admin")
-            action(db,"emprestar",dict(nome="Marina Costa",rm="DEMO01",curso="Mecatrônica",ano="2º ano",prazo=time.time()+7200,itens=[1,2]),"demo","admin")
-
 if __name__=="__main__":
     initialize()
-    port=PORT+int(DEMO)
+    port=PORT
     url=f"http://127.0.0.1:{port}"
     server=ThreadingHTTPServer(("127.0.0.1",port),Handler)
     print("MakerScan em "+url)

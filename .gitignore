@@ -1,0 +1,8 @@
+node_modules/
+.cloudflare/
+dist/
+.dev.vars
+*.db
+__pycache__/
+public/exceljs.min.js
+public/jszip.min.js

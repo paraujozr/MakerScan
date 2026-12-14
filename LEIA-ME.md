@@ -1,14 +1,22 @@
-# MakerScan para Windows x64
+# MakerScan
 
-Extraia a pasta inteira. Abra DEMONSTRACAO.cmd para conhecer o balcão. O acesso da demonstração já aparece preenchido. Abra INICIAR.cmd para usar o inventário real e criar o primeiro administrador. O pacote inclui Python para Windows. Mantenha a janela do servidor aberta durante o expediente. Feche-a ao terminar.
+[Abrir o aplicativo oficial](https://makerscan.pages.dev/) · [Instalar no celular ou computador](README.md#instalar-como-aplicativo)
 
-O aplicativo funciona no navegador do computador. Para o leitor use Edge ou Chrome. Endereço local do laboratório: http://127.0.0.1:4873. Demonstração: http://127.0.0.1:4874. A instalação atende um computador de balcão. Cada computador possui banco próprio. Para fazer backup, feche o servidor e copie a pasta %LOCALAPPDATA%\MakerScan para seu destino de backup.
+## Instalação local independente para Windows x64
+
+Abra INICIAR.cmd no pacote Windows ou execute python server.py na pasta do repositório. No primeiro acesso a uma base vazia, cadastre o administrador. Mantenha o servidor aberto durante o expediente.
+
+No PC, use http://127.0.0.1:4873. Para compartilhar esse banco, execute também INICIAR-REDE.cmd no mesmo usuário do Windows. O modo rede requer OpenSSL no PATH ou Git para Windows. Mantenha o PC ligado e use o endereço HTTPS exibido no celular, conectado ao mesmo Wi-Fi. Se o IP mudar, reinicie o modo rede.
+
+Instale no celular o certificado público %LOCALAPPDATA%\MakerScan\tls\MakerScan-Lab.crt por um canal confiável. No iOS, ative a confiança total para esse certificado nas configurações. As chaves .key ficam exclusivamente no PC. O firewall do balcão precisa permitir TCP 4874 para a sub-rede local. Cada aparelho inicia sua própria sessão.
+
+Com o modo rede ativo, o primeiro acesso do servidor ao banco em cada dia gera uma cópia SQLite verificada em %LOCALAPPDATA%\MakerScan\backups. Copie os backups também para outro disco. Para restaurar, encerre os dois servidores, guarde a pasta atual e coloque a cópia escolhida como laboratorio.db em uma pasta MakerScan limpa antes de reabrir.
 
 ## Operação de balcão
 
-1. Em Inventário, cadastre um exemplar de cada ferramenta, informe seu patrimônio e aproxime a etiqueta. Na demonstração, escolha “Nova etiqueta” e clique em “Simular leitura”.
+1. Em Inventário, confira os itens, escolha controle individual ou por quantidade e cadastre o código usando o leitor, a câmera, a digitação ou “Gerar código”.
 2. No painel, abra “Novo empréstimo”. Busque o RM ou preencha os dados de um novo aluno. Escaneie as ferramentas, confira e confirme.
-3. No card, abra “Registrar devolução”, leia cada item que voltou e confirme. Se houver avaria, marque a caixa do item para encaminhá-lo à manutenção. Para encerrar a conferência com itens faltantes, marque a opção correspondente. O card indicará os itens pendentes. A conclusão fica disponível pelo filtro Concluído e no histórico.
+3. No card, abra “Registrar devolução”, leia cada item que voltou e confirme. Se houver avaria, informe a quantidade com avaria para encaminhá-lo à manutenção. Para encerrar a conferência com itens faltantes, marque a opção correspondente. O card indicará os itens pendentes. A conclusão fica disponível pelo filtro Concluído e no histórico.
 4. Em Histórico, pesquise nome, RM, patrimônio, ferramenta ou operador. O CSV respeita os filtros. Administradores podem criar operadores e corrigir ferramentas livres, informando o motivo.
 
 ## Montagem do leitor
@@ -26,7 +34,7 @@ Use ESP32 DevKit clássico WROOM-32 e RC522 em SPI. Desligue o USB para fazer a 
 | RST | GPIO 22 |
 | IRQ | livre |
 
-Na Arduino IDE, instale o suporte ESP32 da Espressif e a biblioteca MFRC522 de GithubCommunity. Abra firmware/MakerScan/MakerScan.ino, selecione a placa e a porta e envie. Feche o monitor serial. No MakerScan real, clique em “Conectar USB” e selecione a porta. A permissão do navegador exige uma escolha manual. O leitor envia eventos JSON por linha a 115200 baud. O banco usa o horário do computador. Use NTAG213 de 13,56 MHz e etiqueta on-metal para colagem direta no metal. Confira a leitura na peça antes de etiquetar o lote.
+Na Arduino IDE, instale o suporte ESP32 da Espressif e a biblioteca MFRC522 de GithubCommunity. Abra firmware/MakerScan/MakerScan.ino, selecione a placa e a porta e envie. Feche o monitor serial. No MakerScan real, clique em “Conectar serial” e selecione a porta. A permissão do navegador exige uma escolha manual. O leitor envia eventos JSON por linha a 115200 baud. O banco usa o horário do computador. Use NTAG213 de 13,56 MHz e etiqueta on-metal para colagem direta no metal. Confira a leitura na peça antes de etiquetar o lote.
 
 ## Validação local
 
@@ -36,3 +44,9 @@ Execute runtime\python.exe -m unittest discover -s tests para validar as regras 
 
 FIAP (https://www.fiap.com.br/) e o briefing do laboratório. Logos fornecidas pela equipe. A entrada dos cards, o realce dos controles e o pulso de leitura são animações próprias. A preferência de movimento reduzido do Windows é respeitada.
 
+
+## Celular na rede local do balcão
+
+Abra o endereço HTTPS da rede com o certificado confiável. No Android, use “Instalar aplicativo” ou “Adicionar à tela inicial” no Chrome. No iPhone, abra no Safari e use Compartilhar → Adicionar à Tela de Início. O atalho usa o endereço do balcão e precisa de conexão com ele para operar.
+
+Toque em Ler etiqueta no painel ou no inventário. Autorize a câmera, enquadre o QR ou código de barras e escolha o cadastro, a retirada ou a devolução do aluno. Confira as quantidades antes de confirmar. Na devolução, informe as unidades com avaria para habilitar a foto opcional por item. A imagem fica disponível em Histórico → Ver foto.

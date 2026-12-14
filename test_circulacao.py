@@ -13,7 +13,6 @@ class Circulacao(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         app.DATA=Path(self.temp.name)
         app.DB=app.DATA/"teste.db"
-        app.DEMO=False
         app.initialize()
         for n in range(1,4):
             self.act("ferramenta",dict(nome=f"Item {n}",uid=f"{n:014X}",patrimonio=str(n)))

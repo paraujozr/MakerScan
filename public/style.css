@@ -144,3 +144,86 @@ header .logo, .gate .logo { mix-blend-mode: normal; filter: none; }
 .scan summary,article summary { cursor:pointer; color:var(--muted); }
 .scan select { margin-block:8px; }
 #feedback:empty { display:none; }
+
+.stock-filters {margin-bottom:12px}
+.stock-filters select {max-width:100%;flex:1 1 190px}
+.stock-summary {margin:0 0 18px;font-size:14px}
+
+header button.logo {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  transform: none;
+}
+header button.logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#scan-result { display:grid; gap:10px; overflow-wrap:anywhere; }
+#scan-result:empty { display:none; }
+.damage-photo { width:100%; max-height:70dvh; object-fit:contain; }
+[data-do^="damage:"] { display:block; margin-top:6px; }
+.heading .quick-scan { margin-left:auto; }
+@media (max-width:760px) {
+  .heading:has(.quick-scan) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:10px; }
+  .heading h1 { grid-column:1/-1; }
+  .heading button { width:100%; padding-inline:8px; min-height:48px; }
+  #panel { width:100%; max-width:100%; max-height:95dvh; margin:auto auto 0; border-radius:20px 20px 0 0; padding:18px 16px calc(16px + env(safe-area-inset-bottom)); }
+  #form, #form .fields, #form label, #form input, #picked { min-width:0; max-width:100%; }
+  #form .fields { grid-template-columns:minmax(0,1fr); }
+  #form button { min-height:44px; }
+  #form input, #form select { font-size:16px; }
+  #form .row { flex-wrap:wrap; }
+  #form .row strong { overflow-wrap:anywhere; }
+  .scan-actions { display:grid; grid-template-columns:1fr 1fr; }
+  .scan-actions button { padding-inline:8px; }
+  .scan-actions button:only-child { grid-column:1/-1; }
+  #preview { max-height:30dvh; }
+  .menu-account [data-do="reader"] { display:none; }
+}
+
+.management {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:18px;
+  margin-top:24px;
+  align-items:start;
+}
+.management article { min-width:0; padding:clamp(16px,2vw,26px); overflow-wrap:anywhere; }
+.management .wide { grid-column:1/-1; }
+.management .row { flex-wrap:wrap; gap:12px; }
+.management h2 { font-size:21px; margin:0; }
+.management button { min-height:42px; padding:9px 14px; }
+.summary-total { display:block; font-size:38px; letter-spacing:-1px; margin:16px 0; }
+.summary-total small { font-weight:400; letter-spacing:normal; font-size:14px; }
+.supply-bar { display:flex; border-radius:6px; overflow:hidden; background:var(--line); height:12px; }
+.supply-bar span,.supply-key div { --tone:#42c69d; }
+.supply-bar span:nth-child(2),.supply-key div:nth-child(2) { --tone:#75adff; }
+.supply-bar span:nth-child(3),.supply-key div:nth-child(3) { --tone:#ff598f; }
+.supply-bar span:nth-child(4),.supply-key div:nth-child(4) { --tone:#f2be63; }
+.supply-bar span { background:var(--tone); }
+.supply-key { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:20px; }
+.supply-key small::before { content:""; display:inline-block; width:8px; height:8px; background:var(--tone); border-radius:50%; margin-right:7px; }
+.supply-key strong { display:block; margin-top:4px; font-size:24px; font-variant-numeric:tabular-nums; }
+.manage-item,.ranking { display:flex; align-items:center; gap:12px; justify-content:space-between; padding:13px 0; border-top:1px solid var(--line); }
+.manage-item:first-of-type { margin-top:14px; }
+.manage-item small { display:block; margin-top:4px; }
+.manage-item button { flex-shrink:0; }
+.ranking span { flex:1; }
+.ranking progress { width:32%; accent-color:#ed246c; }
+.management .filters { justify-content:flex-start; gap:12px; }
+.management .filters label,.management input { min-width:0; max-width:100%; }
+@media(max-width:900px){
+  .management { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .supply-key { grid-template-columns:repeat(2,1fr); }
+  .management .filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); }
+}
+@media(max-width:480px){
+  .manage-item { flex-wrap:wrap; }
+  .management button { min-height:44px; }
+  .management .row button { width:100%; }
+  .summary-total small { display:block; }
+}
